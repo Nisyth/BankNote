@@ -2,7 +2,7 @@ name: depenses
 description: "Suivi de dépenses."
 publish_to: 'none'
 
-version: 1.2.3
+version: 1.2.4
 
 environment:
   sdk: ^3.13.7

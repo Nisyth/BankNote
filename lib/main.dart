@@ -228,6 +228,7 @@ const _tr = <String, List<String>>{
   'at': ['à', 'at'],
   'appearance': ['Apparence', 'Appearance'],
   'about': ['À propos', 'About'],
+  'suggestions': ['Suggestions', 'Suggestions'],
   'about_version': ['Version', 'Version'],
   'about_credit': ['Vibecoded by Nisyth', 'Vibecoded by Nisyth'],
   'about_source': ['Code source (GitHub)', 'Source code (GitHub)'],
@@ -1910,6 +1911,17 @@ Future<String?> askCategoryName(
 // Premier lancement : choix des catégories
 // ---------------------------------------------------------------------------
 
+/// Catégories proposées au premier lancement : [français, anglais].
+const suggestedCategories = [
+  ['Courses', 'Groceries'],
+  ['Alimentation', 'Food'],
+  ['Transports', 'Transport'],
+  ['Carburant', 'Fuel'],
+  ['Santé', 'Health'],
+  ['Loisirs', 'Leisure'],
+  ['Vêtements', 'Clothing'],
+];
+
 class CategorySetupPage extends StatefulWidget {
   const CategorySetupPage({super.key});
 
@@ -2027,6 +2039,40 @@ class _CategorySetupPageState extends State<CategorySetupPage> {
               ),
             ),
             const SizedBox(height: 16),
+            Builder(builder: (context) {
+              final todo = [
+                for (final c in suggestedCategories)
+                  if (!_cats.any(
+                      (x) => _norm(x) == _norm(appLang == 'fr' ? c[0] : c[1])))
+                    appLang == 'fr' ? c[0] : c[1],
+              ];
+              if (todo.isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(tr('suggestions'), style: tt.labelLarge),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        for (final c in todo)
+                          ActionChip(
+                            avatar: const Icon(Icons.add, size: 18),
+                            label: Text(c),
+                            onPressed: () => setState(() {
+                              _cats.add(c);
+                              _error = null;
+                            }),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }),
             if (_cats.isEmpty)
               Text(
                 tr('no_cat_yet'),
@@ -2813,7 +2859,7 @@ class _HomePageState extends State<HomePage>
     final cs = Theme.of(context).colorScheme;
     final selected = _filterCategory == name;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: EdgeInsets.zero,
       child: Material(
         color: selected ? cs.secondaryContainer : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
@@ -2822,7 +2868,7 @@ class _HomePageState extends State<HomePage>
           onTap: () =>
               setState(() => _filterCategory = selected ? null : name),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             child: Column(
               children: [
                 Row(
@@ -2849,16 +2895,20 @@ class _HomePageState extends State<HomePage>
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: total > 0
-                        ? (value / total).clamp(0.0, 1.0).toDouble()
-                        : 0.0,
-                    minHeight: 8,
+                // Pas de barre pour une catégorie sans dépense : ligne plus courte.
+                if (value > 0) ...[
+                  const SizedBox(height: 2),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: LinearProgressIndicator(
+                      value: total > 0
+                          ? (value / total).clamp(0.0, 1.0).toDouble()
+                          : 0.0,
+                      minHeight: 3,
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 2),
+                ],
               ],
             ),
           ),
@@ -2948,21 +2998,20 @@ class _HomePageState extends State<HomePage>
           incomes: monthIncomes,
           deferred: deferredSalary,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         Text(tr('by_category'), style: textTheme.titleMedium),
-        const SizedBox(height: 2),
         Text(
           tr('filter_hint'),
           style: textTheme.bodySmall,
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 2),
         for (final entry in entries) _categoryRow(entry.key, entry.value, total),
         if (regularEntries.isNotEmpty) ...[
           _recurringDivider(),
           for (final entry in regularEntries)
             _categoryRow(entry.key, entry.value, total),
         ],
-        const SizedBox(height: 24),
+        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
@@ -3006,7 +3055,7 @@ class _HomePageState extends State<HomePage>
     final style =
         Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant);
     return Padding(
-      padding: const EdgeInsets.only(top: 14, bottom: 2),
+      padding: const EdgeInsets.only(top: 8, bottom: 0),
       child: Row(
         children: [
           Icon(Icons.repeat, size: 14, color: cs.onSurfaceVariant),
@@ -3258,13 +3307,19 @@ class _HomePageState extends State<HomePage>
           ));
       },
       child: ListTile(
+        visualDensity: const VisualDensity(vertical: -3),
+        minVerticalPadding: 0,
         contentPadding: EdgeInsets.zero,
         leading: CircleAvatar(
+          radius: 15,
           backgroundColor: Colors.green.withAlpha(40),
           child: Icon(Icons.add, color: green),
         ),
         title: Text(i.note.isEmpty ? kind : i.note),
-        subtitle: Text('${DateFormat('EEE d MMM', appLang).format(i.date)} · $kind'),
+        subtitle: Text(
+          '${DateFormat('EEE d MMM', appLang).format(i.date)} · $kind',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
         trailing: Text(
           '+${money.format(i.amount)}',
           style: TextStyle(fontWeight: FontWeight.w600, color: green),
@@ -3325,14 +3380,35 @@ class _HomePageState extends State<HomePage>
           ));
       },
       child: ListTile(
+        visualDensity: const VisualDensity(vertical: -3),
+        minVerticalPadding: 0,
         contentPadding: EdgeInsets.zero,
         leading: CircleAvatar(
+          radius: 15,
           child: Text(e.category.isEmpty ? '?' : e.category[0].toUpperCase()),
         ),
         title: Text(e.note.isEmpty ? e.category : e.note),
-        subtitle: Text(
-          '${DateFormat('EEE d MMM', appLang).format(e.date)} · ${e.category}'
-          '${regular ? ' · ${tr('recurring_every_month')}' : ''}',
+        // La catégorie n'est répétée que si le titre est une note ; une
+        // dépense régulière est repérée par une petite icône (pas de texte
+        // long qui passerait à la ligne).
+        subtitle: Text.rich(
+          TextSpan(
+            style: Theme.of(context).textTheme.bodySmall,
+            children: [
+              TextSpan(
+                text: DateFormat('EEE d MMM', appLang).format(e.date) +
+                    (e.note.isEmpty ? '' : ' · ${e.category}'),
+              ),
+              if (regular)
+                const WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: Padding(
+                    padding: EdgeInsets.only(left: 6),
+                    child: Icon(Icons.repeat, size: 13),
+                  ),
+                ),
+            ],
+          ),
         ),
         trailing: Text(
           money.format(e.amount),
