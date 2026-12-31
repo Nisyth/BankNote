@@ -185,12 +185,16 @@ const _tr = <String, List<String>>{
   ],
   'total': ['Total', 'Total'],
   'avg_over.one': [
-    'Moyenne mensuelle calculée sur {n} mois',
-    'Monthly average computed over {n} month',
+    'Moyenne mensuelle calculée sur {n} mois terminé',
+    'Monthly average computed over {n} completed month',
   ],
   'avg_over.other': [
-    'Moyenne mensuelle calculée sur {n} mois',
-    'Monthly average computed over {n} months',
+    'Moyenne mensuelle calculée sur {n} mois terminés',
+    'Monthly average computed over {n} completed months',
+  ],
+  'no_closed_month': [
+    'La moyenne sera disponible à la fin du mois en cours.',
+    'The average will be available at the end of the current month.',
   ],
   'no_chart_data': ['Aucune donnée à afficher.', 'No data to display.'],
   'current_year': ['{year} (en cours)', '{year} (current)'],
@@ -3460,8 +3464,8 @@ class _HomePageState extends State<HomePage>
     return m;
   }
 
-  Widget _legend(
-      List<MapEntry<String, double>> entries, double total, int months) {
+  Widget _legend(List<MapEntry<String, double>> entries, double total,
+      Map<String, double> closedByCategory, int months) {
     final textTheme = Theme.of(context).textTheme;
     return Column(
       children: [
@@ -3500,11 +3504,14 @@ class _HomePageState extends State<HomePage>
                         moneyShort.format(e.value),
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      Text(
-                        tr('per_month',
-                            {'amount': moneyShort.format(e.value / months)}),
-                        style: textTheme.bodySmall,
-                      ),
+                      if (months > 0)
+                        Text(
+                          tr('per_month', {
+                            'amount': moneyShort.format(
+                                (closedByCategory[e.key] ?? 0) / months),
+                          }),
+                          style: textTheme.bodySmall,
+                        ),
                     ],
                   ),
                 ),
@@ -3515,21 +3522,30 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  // Nombre de mois couverts par les données d'une année : du premier mois
-  // avec données jusqu'à aujourd'hui (année en cours) ou jusqu'à décembre.
-  int _monthsCovered(int year, Iterable<Expense> list, DateTime now) {
-    if (list.isEmpty) return 1;
-    final start = list.map((e) => e.date.month).reduce(math.min);
-    final end = year == now.year ? now.month : 12;
+  // Dépenses des mois terminés : le mois en cours (et les mois futurs) ne
+  // comptent pas dans les moyennes. Recalculé à chaque affichage, un mois est
+  // donc pris en compte dès que le suivant commence.
+  List<Expense> _closedOnly(Iterable<Expense> list, DateTime now) {
+    final monthStart = DateTime(now.year, now.month);
+    return list.where((e) => e.date.isBefore(monthStart)).toList();
+  }
+
+  // Nombre de mois terminés d'une année : du premier mois avec données jusqu'au
+  // mois précédent (année en cours) ou jusqu'à décembre. 0 si aucun.
+  int _monthsCovered(int year, List<Expense> closed, DateTime now) {
+    if (closed.isEmpty) return 0;
+    final start = closed.map((e) => e.date.month).reduce(math.min);
+    final end = year == now.year ? now.month - 1 : 12;
     return math.max(1, end - start + 1);
   }
 
   Widget _averageBlock(int selectedYear, DateTime now) {
     final textTheme = Theme.of(context).textTheme;
-    final list = _all.where((e) => e.date.year == selectedYear);
-    final total = list.fold<double>(0, (s, e) => s + e.amount);
-    final months = _monthsCovered(selectedYear, list, now);
-    final avg = total / months;
+    final list = _all.where((e) => e.date.year == selectedYear).toList();
+    final closed = _closedOnly(list, now);
+    final total = closed.fold<double>(0, (s, e) => s + e.amount);
+    final months = _monthsCovered(selectedYear, closed, now);
+    final avg = months == 0 ? 0.0 : total / months;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3538,6 +3554,8 @@ class _HomePageState extends State<HomePage>
         const SizedBox(height: 12),
         if (list.isEmpty)
           Text(tr('none_year', {'year': selectedYear}))
+        else if (months == 0)
+          Text(tr('no_closed_month'))
         else ...[
           Text.rich(
             TextSpan(
@@ -3560,6 +3578,7 @@ class _HomePageState extends State<HomePage>
   Widget _chartsSection({
     required String title,
     required List<Expense> list,
+    required List<Expense> closed, // mois terminés, pour les moyennes
     required int months,
     Widget? extra,
   }) {
@@ -3599,10 +3618,10 @@ class _HomePageState extends State<HomePage>
                 const SizedBox(height: 20),
               ] else
                 const SizedBox(height: 12),
-              _legend(entries, total, months),
+              _legend(entries, total, _byCategory(closed), months),
               const SizedBox(height: 4),
               Text(
-                trn('avg_over', months),
+                months > 0 ? trn('avg_over', months) : tr('no_closed_month'),
                 style: textTheme.bodySmall,
               ),
             ],
@@ -3621,13 +3640,18 @@ class _HomePageState extends State<HomePage>
     final year = _chartYear.clamp(minYear, now.year).toInt();
     final isCurrent = year == now.year;
     final yearList = _all.where((e) => e.date.year == year).toList();
-    final yearMonthsCount = _monthsCovered(year, yearList, now);
+    final yearClosed = _closedOnly(yearList, now);
+    final yearMonthsCount = _monthsCovered(year, yearClosed, now);
 
     // Mois couverts par l'ensemble des données
     final first = _all.last.date;
     final lastData = _all.first.date;
     final end = lastData.isAfter(now) ? lastData : now;
-    final allMonthsCount = _monthSpan(first, end);
+    final allClosed = _closedOnly(_all, now);
+    // _all est trié du plus récent au plus ancien.
+    final allMonthsCount = allClosed.isEmpty
+        ? 0
+        : _monthSpan(allClosed.last.date, DateTime(now.year, now.month - 1));
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -3657,6 +3681,7 @@ class _HomePageState extends State<HomePage>
         _chartsSection(
           title: tr('year_title', {'year': year}),
           list: yearList,
+          closed: yearClosed,
           months: yearMonthsCount,
           extra: _averageBlock(year, now),
         ),
@@ -3664,6 +3689,7 @@ class _HomePageState extends State<HomePage>
         _chartsSection(
           title: tr('all_years', {'a': first.year, 'b': end.year}),
           list: _all,
+          closed: allClosed,
           months: allMonthsCount,
         ),
       ],
